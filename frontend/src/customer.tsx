@@ -1,180 +1,289 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, date, errorText, money, type Product, type Quote, useApi } from './api'
-import { Feedback, Page, Status } from './components'
-
-export function Home() {
-  const [params] = useSearchParams()
-  const suffix = params.has('c') ? `?c=${encodeURIComponent(params.get('c') ?? '')}` : ''
-  return <>
-    <section className="hero"><div className="hero-inner">
-      <div className="hero-copy">
-        <h1>Encuentra el repuesto<br className="desktop-break" /> y cotízalo en línea.</h1>
-        <p>Consulta precios, compatibilidad y existencias de Carsystem antes de solicitar tu cotización.</p>
-        <div className="actions">
-          <Link className="button" to={`/catalogo${suffix}`}>Ver catálogo <span aria-hidden="true">↗</span></Link>
-          <Link className="button secondary light" to="/seguimiento">Consultar mi cotización</Link>
-        </div>
-      </div>
-      <div className="hero-mark" aria-hidden="true"><span>360</span><i></i></div>
-    </div></section>
-    <Catalog preview />
-  </>
-}
-
-export function Catalog({ preview = false }: { preview?: boolean }) {
-  const [params] = useSearchParams()
-  const [filters, setFilters] = useState('')
-  const campaign = params.get('c')
-  const suffix = campaign ? `?c=${encodeURIComponent(campaign)}` : ''
-  const { data, error } = useApi<Product[]>(`/products${filters}`)
-  const items = preview ? data?.slice(0, 3) : data
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const input = new FormData(event.currentTarget)
-    const query = new URLSearchParams()
-    input.forEach((value, key) => { if (value) query.set(key, String(value)) })
-    setFilters(`?${query}`)
-  }
-  return <section className="page catalog">
-    {preview ? <div className="section-top"><h2>Catálogo de repuestos</h2><Link to={`/catalogo${suffix}`}>Ver todos →</Link></div>
-      : <><h1>Catálogo de repuestos</h1>
-        <form className="filters" onSubmit={search}>
-          <label>Repuesto o referencia<input name="q" placeholder="Buscar en el catálogo" /></label>
-          <label>Categoría<input name="category" placeholder="Ej. frenos" /></label>
-          <label>Marca o línea del vehículo<input name="vehicle" placeholder="Ej. Logan" /></label>
-          <label>Año<input name="year" inputMode="numeric" maxLength={4} /></label>
-          <label className="check"><input name="available" type="checkbox" value="true" /> Con existencias</label>
-          <button className="button">Buscar</button>
-        </form></>}
-    <Feedback error={error} loading={!items && !error} message={items?.length === 0 ? 'No se encontraron repuestos.' : undefined} />
-    <div className="cards">{items?.map(item => <article className="product-card" key={item.sku}>
-      <div className="product-top"><span>{item.categoria}</span><span>{item.sku}</span></div>
-      <h3><Link to={`/repuestos/${encodeURIComponent(item.sku)}${suffix}`}>{item.producto}</Link></h3>
-      <p>{item.marca}{item.referencia_fabricante ? ` · ${item.referencia_fabricante}` : ''}</p>
-      <div className="product-bottom"><strong>{money(item.price_cop)}</strong>
-        <Status value={item.stock ? 'disponible' : 'por_confirmar'} /></div>
-    </article>)}</div>
-  </section>
-}
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Clipboard, Clock3, FileText, KeyRound, Mail,
+  Minus, Package, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import { api, ApiError, date, errorText, money, type Product, type Quote, useApi } from './api'
+import { ConfirmDialog, Feedback, Page, Status, useToast, WhatsApp } from './components'
+import { ProductImage, productMessage, quoteLink } from './catalog'
+import { lawUrl } from './public-config'
 
 export function ProductDetail() {
   const { sku } = useParams()
   const [params] = useSearchParams()
-  const { data: item, error } = useApi<Product>(`/products/${encodeURIComponent(sku ?? '')}`)
-  const query = new URLSearchParams({ sku: sku ?? '' })
-  if (params.has('c')) query.set('c', params.get('c') ?? '')
-  if (params.has('related')) query.set('related', params.get('related') ?? '')
-  return <Page title={item?.producto ?? 'Detalle del repuesto'}>
-    <Feedback error={error} loading={!item && !error} />
-    {item && <article className="panel detail">
-      <div><span className="reference">{item.sku} · {item.categoria}</span>
-        <p className="price">{money(item.price_cop)}</p>
-        <Status value={item.stock ? 'disponible' : 'por_confirmar'} />
-        <p>{item.stock} unidades en inventario</p>
-        <Link className="button" to={`/cotizar?${query}`}>Solicitar cotización</Link></div>
-      <dl><dt>Marca y referencia</dt><dd>{item.marca} · {item.referencia_fabricante}</dd>
-        <dt>Compatibilidad</dt><dd>{item.compatibilidad || 'Por confirmar con un asesor'}</dd>
-        <dt>Especificación</dt><dd>{item.especificacion || 'Sin datos'}</dd>
-        <dt>Garantía</dt><dd>{item.garantia_meses === null ? 'Consultar al asesor' : `${item.garantia_meses} meses`}</dd></dl>
+  const { data: item, error, loading } = useApi<Product>(`/products/${encodeURIComponent(sku ?? '')}`)
+  const campaign = params.get('c')
+  return <Page title={item?.producto ?? 'Detalle del repuesto'} className="store-detail"
+    action={<Link className="text-link" to={`/catalogo${campaign ? `?c=${encodeURIComponent(campaign)}` : ''}`}><ArrowLeft size={17} /> Volver al catálogo</Link>}>
+    <Feedback error={error} loading={loading} />
+    {item && <article className="panel product-detail">
+      <ProductImage product={item} />
+      <div className="product-detail-content">
+        <span className="product-meta">{item.sku} · {item.categoria}</span>
+        <div className="product-price"><strong>{money(item.price_cop)}</strong><span>COP</span></div>
+        <div className="stock-line"><Status value={item.stock ? 'disponible' : 'agotado'} /><span>{item.stock} unidades en inventario</span></div>
+        <dl className="spec-list">
+          <div><dt>Marca y referencia</dt><dd>{[item.marca, item.referencia_fabricante].filter(Boolean).join(' · ') || 'Sin datos'}</dd></div>
+          <div><dt>Compatibilidad</dt><dd>{item.compatibilidad || 'Por confirmar con un asesor'}</dd></div>
+          <div><dt>Especificación</dt><dd>{item.especificacion || 'Sin datos'}</dd></div>
+          <div><dt>Garantía</dt><dd>{item.garantia_meses === null ? 'Consultar al asesor' : `${item.garantia_meses} meses`}</dd></div>
+        </dl>
+        <div className="actions"><Link className="button" to={quoteLink(item.sku, campaign, params.get('related'))}>
+          Solicitar cotización <ArrowRight size={18} /></Link><WhatsApp message={productMessage(item)} /></div>
+      </div>
     </article>}
   </Page>
+}
+
+function FormBlock({ number, title, children, className = '' }: {
+  number: number; title: string; children: ReactNode; className?: string
+}) {
+  return <section className={`panel form-block ${className}`}><h2><span>{number}</span>{title}</h2>{children}</section>
+}
+
+function QuoteItem({ item, quantity, setQuantity, invalid }: {
+  item?: Product; quantity: string; setQuantity: (value: string) => void; invalid: boolean
+}) {
+  const units = Number(quantity)
+  return <div className="quote-item">
+    {item && <div className="selected-product"><ProductImage product={item} compact />
+      <div><h3>{item.producto}</h3><p>{item.sku}{item.marca ? ` · ${item.marca}` : ''}</p>
+        <Status value={item.stock > 0 ? 'disponible' : 'agotado'} /></div>
+      <strong>{money(item.price_cop)} <small>COP / unidad</small></strong>
+    </div>}
+    <div className="quantity-row">
+      <label htmlFor="quantity">Cantidad</label>
+      <div className="quantity-control">
+        <button type="button" aria-label="Restar una unidad" disabled={units <= 1}
+          onClick={() => setQuantity(String(Math.max(1, units - 1)))}><Minus size={17} /></button>
+        <input id="quantity" name="quantity" type="number" required min={1} max={1000} step={1}
+          value={quantity} aria-invalid={invalid || undefined} onChange={event => setQuantity(event.target.value)} />
+        <button type="button" aria-label="Agregar una unidad" disabled={units >= 1000}
+          onClick={() => setQuantity(String(Math.min(1000, units + 1)))}><Plus size={17} /></button>
+      </div>
+      {item && <span className={units > item.stock ? 'stock-warning' : 'muted'}>
+        {units > item.stock ? 'La cantidad requiere revisión de un asesor.' : `${item.stock} disponibles en catálogo`}
+      </span>}
+    </div>
+  </div>
+}
+
+const invalidCopy: Record<string, string> = {
+  sku: 'Selecciona una referencia.', quantity: 'Ingresa entre 1 y 1.000 unidades.',
+  name: 'Escribe un nombre de al menos dos caracteres.', email: 'Escribe un correo válido.',
+  phone: 'Ingresa un teléfono válido de 7 a 25 caracteres.', data_consent: 'Debes autorizar el tratamiento para continuar.',
+  observation: 'Usa hasta 1.000 caracteres.',
 }
 
 export function QuoteForm() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { data: products, error } = useApi<Product[]>('/products')
-  const [problem, setProblem] = useState('')
+  const toast = useToast()
+  const { data: products, error, loading } = useApi<Product[]>('/products')
+  const [formError, setFormError] = useState('')
+  const [invalid, setInvalid] = useState<string[]>([])
   const [pending, setPending] = useState(false)
   const [sku, setSku] = useState(params.get('sku') ?? '')
+  const [quantity, setQuantity] = useState('1')
   const related = params.get('related')
+  const item = products?.find(product => product.sku === sku)
+  const validUnits = /^\d+$/.test(quantity) && Number(quantity) >= 1 && Number(quantity) <= 1000
+  const selection = products?.filter(product => !related || product.sku === params.get('sku'))
+  function fieldError(name: string) {
+    return invalid.includes(name) && <small id={`error-${name}`} className="field-error">{invalidCopy[name]}</small>
+  }
+  function fieldProps(name: string) {
+    return { name, 'aria-invalid': invalid.includes(name) || undefined,
+      'aria-describedby': invalid.includes(name) ? `error-${name}` : undefined }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const data = Object.fromEntries(form)
-    setPending(true)
-    setProblem('')
+    const fields = Object.fromEntries(form)
+    setPending(true); setFormError(''); setInvalid([])
     try {
       const quote = await api<Quote>('/quotations', { method: 'POST',
-        quoteToken: related ? sessionStorage.getItem(`carsystem-quote-${related}`) ?? undefined : undefined, data: {
-        ...data, quantity: Number(data.quantity), data_consent: form.has('data_consent'),
-        follow_up: form.has('follow_up'), campaign: params.get('c') || null, related_to: related,
-      } })
-      sessionStorage.setItem(`carsystem-quote-${quote.id}`, quote.access_token ?? '')
-      navigate(`/seguimiento/${quote.id}`)
-    } catch (failure) { setProblem(errorText(failure)) }
-    finally { setPending(false) }
+        quoteToken: related ? sessionStorage.getItem(`carsystem-quote-${related}`) ?? undefined : undefined,
+        data: { ...fields, quantity: Number(quantity), channel: 'web', campaign: params.get('c') || null,
+          related_to: related, data_consent: form.has('data_consent'), follow_up: form.has('follow_up') },
+      })
+      if (quote.access_token) sessionStorage.setItem(`carsystem-quote-${quote.id}`, quote.access_token)
+      toast('Solicitud registrada exitosamente.')
+      navigate(`/cotizar/confirmacion/${quote.id}`)
+    } catch (failure) {
+      if (failure instanceof ApiError) setInvalid(failure.fields)
+      setFormError(errorText(failure))
+    } finally { setPending(false) }
   }
-  return <Page title="Solicitar cotización" intro="Indica qué repuesto necesitas y cómo podemos contactarte.">
-    <Feedback error={error || problem} loading={!products && !error} />
-    <form className="panel form-grid" onSubmit={submit}>
-      <label>Nombre<input name="name" required minLength={2} maxLength={120} autoComplete="name" /></label>
-      <label>Correo electrónico<input name="email" type="email" required autoComplete="email" /></label>
-      <label>Teléfono<input name="phone" type="tel" required minLength={7} maxLength={25} autoComplete="tel" /></label>
-      <label>Tipo de cliente<select name="segment"><option value="particular">Particular</option><option value="taller">Taller</option></select></label>
-      <label>Repuesto<select name="sku" value={sku} onChange={event => setSku(event.target.value)} required>
-        <option value="">Selecciona una referencia</option>{products?.filter(item => !related || item.sku === params.get('sku')).map(item =>
-          <option key={item.sku} value={item.sku}>{item.producto} · {item.sku}</option>)}
-      </select></label>
-      <label>Cantidad<input name="quantity" type="number" min={1} max={1000} defaultValue={1} required /></label>
-      <label>Canal<select name="channel" defaultValue={params.get('c')?.startsWith('WA-') ? 'whatsapp' : 'web'}>
-        {['web', 'whatsapp', 'instagram', 'tienda', 'otro'].map(value => <option key={value}>{value}</option>)}
-      </select></label>
-      <label className="full">Observaciones<textarea name="observation" maxLength={1000} rows={3} /></label>
-      <label className="check full"><input type="checkbox" name="data_consent" required /> Autorizo el uso de mis datos para atender esta solicitud.</label>
-      <label className="check full"><input type="checkbox" name="follow_up" /> Autorizo recordatorios comerciales sobre esta cotización.</label>
-      <button className="button" disabled={pending || !products?.length}>{pending ? 'Enviando…' : 'Solicitar cotización'}</button>
+  return <Page title="Solicitar cotización" intro="Elige el repuesto, revisa tu solicitud y compártela con Carsystem." className="quote-page">
+    <Feedback error={error || formError} loading={loading} />
+    <form className="quote-form" onSubmit={submit} onInvalid={event => {
+      const target = event.target
+      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
+        invalidCopy[target.name]) setInvalid(previous => previous.includes(target.name) ? previous : [...previous, target.name])
+    }} onChange={event => {
+      const target = event.target
+      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
+        target.validity.valid) setInvalid(previous => previous.filter(name => name !== target.name))
+    }}>
+      <FormBlock number={1} title="Selección de repuestos" className="quote-selection">
+        <label>Repuesto<select {...fieldProps('sku')} value={sku} onChange={event => setSku(event.target.value)} required>
+          <option value="">Selecciona una referencia</option>{selection?.map(product =>
+            <option key={product.sku} value={product.sku}>{product.producto} · {product.sku}</option>)}
+        </select>{fieldError('sku')}</label>
+        <QuoteItem item={item} quantity={quantity} setQuantity={setQuantity} invalid={invalid.includes('quantity')} />
+        {fieldError('quantity')}
+      </FormBlock>
+      <FormBlock number={2} title="Información del cliente" className="quote-customer">
+        <div className="field-grid">
+          <label>Nombre<input {...fieldProps('name')} autoComplete="name" required minLength={2} maxLength={120} />{fieldError('name')}</label>
+          <label>Correo electrónico<input {...fieldProps('email')} type="email" autoComplete="email" required />{fieldError('email')}</label>
+          <label>Teléfono<input {...fieldProps('phone')} type="tel" autoComplete="tel" minLength={7} maxLength={25} required
+            onInput={event => {
+              const field = event.currentTarget
+              field.setCustomValidity(!field.value || /^\+?[0-9 ()-]{7,25}$/.test(field.value) ? '' : invalidCopy.phone)
+            }} />{fieldError('phone')}</label>
+          <label>Tipo de cliente<select name="segment" defaultValue={params.get('tipo') === 'taller' ? 'taller' : 'particular'}>
+            <option value="particular">Particular</option><option value="taller">Taller</option>
+          </select></label>
+          <label className="full">Observaciones <small className="muted">Opcional</small><textarea {...fieldProps('observation')} rows={3} maxLength={1000} />{fieldError('observation')}</label>
+        </div>
+      </FormBlock>
+      <FormBlock number={3} title="Resumen de la solicitud" className="quote-summary">
+        {item ? <><dl className="spec-list">
+          <div><dt>Repuesto</dt><dd>{item.producto}<br /><small>{item.sku}</small></dd></div>
+          <div><dt>Cantidad</dt><dd>{validUnits ? quantity : '—'}</dd></div>
+          <div><dt>Precio orientativo por unidad</dt><dd>{money(item.price_cop)}</dd></div>
+        </dl><div className="summary-total"><span>Subtotal orientativo</span><strong>{validUnits ? money(item.price_cop * Number(quantity)) : '—'}</strong></div></> :
+          <p className="muted">Selecciona un repuesto para ver el resumen.</p>}
+        <p className="summary-note">El importe definitivo se calcula al registrar tu cotización.</p>
+      </FormBlock>
+      <FormBlock number={4} title="Autorización y confirmación" className="quote-consent">
+        <div className="consent-row">
+          <input id="data-consent" type="checkbox" {...fieldProps('data_consent')} required />
+          <div><label htmlFor="data-consent">Autorizo el tratamiento de mis datos personales conforme a la <Link to="/politica-de-privacidad" target="_blank" rel="noopener noreferrer">Política de Tratamiento de Datos Personales</Link> de Carsystem y la <a href={lawUrl} target="_blank" rel="noopener noreferrer">Ley 1581 de 2012</a>.</label>
+            {fieldError('data_consent')}</div>
+        </div>
+        <label className="consent-row"><input type="checkbox" name="follow_up" />
+          <span>Autorizo recordatorios comerciales sobre esta cotización. <small className="muted">Opcional</small></span></label>
+        <button type="submit" className="button" disabled={pending || !products?.length}>{pending ? 'Registrando…' : 'Solicitar cotización'} <ArrowRight size={18} /></button>
+      </FormBlock>
     </form>
   </Page>
 }
 
 export function Access() {
   const navigate = useNavigate()
-  return <Page title="Consultar mi cotización" intro="Usa el identificador y la clave de consulta que recibiste al crearla.">
-    <form className="panel form-grid narrow" onSubmit={event => {
+  return <Page title="Consultar mi cotización" intro="Ingresa los dos datos que recibiste cuando registraste la solicitud." className="lookup-page">
+    <form className="panel lookup-panel" onSubmit={event => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
-      const id = String(form.get('id')).trim()
+      const id = String(form.get('id')).trim().toLowerCase()
       sessionStorage.setItem(`carsystem-quote-${id}`, String(form.get('token')).trim())
       navigate(`/seguimiento/${encodeURIComponent(id)}`)
     }}>
-      <label>Identificador<input name="id" required pattern="[0-9a-f]{32}" /></label>
-      <label>Clave de consulta<input name="token" required type="password" /></label>
-      <button className="button">Consultar</button>
+      <div className="lookup-icon"><KeyRound size={26} /></div>
+      <label>Identificador de cotización<input name="id" required pattern="[0-9a-fA-F]{32}" autoCapitalize="off" spellCheck={false} /></label>
+      <label>Clave de consulta<input name="token" required type="password" autoComplete="off" /></label>
+      <button className="button">Consultar cotización <ArrowRight size={18} /></button>
     </form>
   </Page>
 }
 
-export function QuoteStatus() {
+const communication: Record<string, string> = {
+  pendiente: 'Correo pendiente de procesamiento.', procesando: 'Correo en procesamiento.',
+  aceptado: 'Recibido por el servicio de correo. Falta confirmación de envío.', enviado: 'Envío de correo confirmado.',
+  simulado: 'Correo simulado en este entorno de prueba.', reintento: 'El envío se reintentará.',
+  fallido: 'El proveedor reportó un fallo de envío.', cancelado: 'Comunicación cancelada.',
+  sin_configurar: 'El servicio de correo no está configurado.',
+}
+export const communicationText = (status?: string | null) => (status && communication[status]) || 'Sin comunicación registrada.'
+
+function QuoteTimeline({ quote }: { quote: Quote }) {
+  const stages = [
+    { name: 'Solicitud registrada', at: quote.created_at, done: true },
+    { name: 'Revisión del asesor', at: null, done: !quote.automatic && Boolean(quote.answered_at),
+      active: quote.status === 'pendiente', hide: quote.automatic },
+    { name: 'Cotización emitida', at: quote.answered_at, done: Boolean(quote.answered_at) },
+    { name: quote.status === 'ganada' ? 'Venta confirmada' : quote.status === 'perdida' ? 'Cotización cerrada' : 'Cierre de la cotización',
+      at: quote.closed_at, done: Boolean(quote.closed_at) },
+  ]
+  return <ol className="timeline">{stages.filter(stage => !stage.hide).map(stage =>
+    <li key={stage.name} className={stage.done ? 'complete' : stage.active ? 'current' : ''}>
+      <span className="timeline-dot">{stage.done ? <Check size={15} /> : <Clock3 size={14} />}</span>
+      <div><strong>{stage.name}</strong>{stage.at && <small>{date(stage.at)}</small>}</div>
+    </li>)}</ol>
+}
+
+function TrackingProduct({ quote }: { quote: Quote }) {
+  const { data: item } = useApi<Product>(`/products/${encodeURIComponent(quote.sku)}`)
+  return <div className="tracking-product">
+    {item ? <ProductImage product={item} compact /> : <Package />}
+    <div><h3>{item?.producto ?? quote.sku}</h3><p>{quote.sku} · {quote.quantity} {quote.quantity === 1 ? 'unidad' : 'unidades'}</p></div>
+    {quote.total_cop !== null && <strong>{money(quote.total_cop)}</strong>}
+  </div>
+}
+
+export function QuoteStatus({ confirmation = false }: { confirmation?: boolean }) {
   const { id } = useParams()
   const key = sessionStorage.getItem(`carsystem-quote-${id}`) ?? ''
   const path = `/customer/quotations/${encodeURIComponent(id ?? '')}`
-  const { data, error, reload } = useApi<Quote>(path, key)
-  const [message, setMessage] = useState('')
-  const [failure, setFailure] = useState('')
-  return <Page title="Estado de la cotización">
-    <Feedback error={error || failure} loading={!data && !error} message={message} />
-    {error && <Link to="/seguimiento">Ingresar clave de consulta</Link>}
-    {data && <article className="panel detail">
-      <div><Status value={data.status} />
-        <h2>{data.sku} · {data.quantity} unidades</h2>
-        <p>{data.total_cop === null ? 'Un asesor revisará tu solicitud.' : money(data.total_cop)}</p>
-        {data.expires_at && <p>Vigencia hasta {date(data.expires_at)}</p>}
-        {data.response && <p className="response-text">{data.response}</p>}
-        {data.cross_sell_sku && <p><Link to={`/repuestos/${data.cross_sell_sku}?related=${id}`}>Ver repuesto relacionado</Link></p>}
-        <div className="actions"><button className="button secondary" onClick={reload}>Actualizar estado</button>
-          {data.follow_up && <button className="button secondary" onClick={async () => {
-            setFailure('')
-            try {
-              await api(`${path}/consent`, { method: 'DELETE', quoteToken: key })
-              setMessage('Recordatorios cancelados.'); reload()
-            } catch (error) { setFailure(errorText(error)) }
-          }}>Cancelar recordatorios</button>}</div>
+  const { data, error, reload, loading } = useApi<Quote>(path, key)
+  const toast = useToast()
+  const [revoke, setRevoke] = useState(false)
+  const [busy, setBusy] = useState(false)
+  async function copy(value: string, label: string) {
+    try { await navigator.clipboard.writeText(value); toast(`${label} copiado.`) }
+    catch { toast('Selecciona el dato y cópialo manualmente.', true) }
+  }
+  async function cancel() {
+    setRevoke(false); setBusy(true)
+    try {
+      await api(`${path}/consent`, { method: 'DELETE', quoteToken: key })
+      toast('Recordatorios cancelados.'); reload()
+    } catch (failure) { toast(errorText(failure), true) }
+    finally { setBusy(false) }
+  }
+  const confirmed = confirmation && Boolean(data)
+  return <Page title={confirmed ? 'Solicitud registrada exitosamente' : 'Estado de la cotización'}
+    intro={confirmed ? 'Guarda tu identificador y tu clave para consultar la solicitud desde cualquier dispositivo.' : undefined}
+    className={confirmed ? 'tracking-page confirmation-page' : 'tracking-page'}
+    action={!confirmation && <Link className="text-link" to="/seguimiento"><ArrowLeft size={17} /> Consultar otra cotización</Link>}>
+    <Feedback error={error} loading={loading && !data} />
+    {error && !data && <Link className="button secondary" to="/seguimiento">Ingresar clave de consulta</Link>}
+    {data && <>
+      {confirmed && <div className="callout success"><CheckCircle2 /><span>Recibimos tu solicitud. Puedes empezar a seguirla ahora.</span></div>}
+      <div className="tracking-grid">
+        <article className="panel tracking-status">
+          <header className="section-heading"><h2><FileText size={21} /> {confirmed ? 'Resumen de la solicitud' : 'Estado comercial'}</h2><Status value={data.status} /></header>
+          <TrackingProduct quote={data} />
+        {data.status === 'pendiente' && <p>Un asesor revisará tu solicitud.</p>}
+          {data.expires_at && <p><strong>Vigencia</strong> · {date(data.expires_at)}</p>}
+          {data.response && <p className="response-text callout">{data.response}</p>}
+          {data.cross_sell_sku && <Link className="text-link" to={`/repuestos/${encodeURIComponent(data.cross_sell_sku)}?related=${id}`}>Ver repuesto relacionado <ArrowRight size={16} /></Link>}
+          <div className="callout"><Mail size={19} /><div><strong>Comunicación por correo</strong><p>{communicationText(data.communication_status)}</p></div></div>
+          {!confirmation && <QuoteTimeline quote={data} />}
+          <div className="actions">
+            {confirmation ? <Link className="button" to={`/seguimiento/${id}`}>Ir al seguimiento <ArrowRight size={18} /></Link> :
+              <button type="button" className="button secondary" disabled={loading} onClick={reload}><RefreshCw size={16} /> Actualizar estado</button>}
+            {!confirmation && <WhatsApp message={`Hola, quisiera consultar por el repuesto ${data.sku} de mi solicitud.`} />}
+          </div>
+          {data.follow_up && !confirmation && <button type="button" className="text-link" disabled={busy}
+            onClick={() => setRevoke(true)}>Cancelar recordatorios</button>}
+        </article>
+        <aside className="panel tracking-key">
+          <h2><ShieldCheck size={22} /> Datos de consulta</h2>
+          <p>Conserva los dos datos. Comparte la clave solo con quien pueda consultar tu solicitud.</p>
+          <dl><dt>Identificador de cotización</dt><dd><code>{id}</code>
+            <button type="button" className="icon-button" title="Copiar identificador" aria-label="Copiar identificador"
+              onClick={() => copy(id ?? '', 'Identificador')}><Clipboard size={18} /></button></dd>
+            <dt>Clave de consulta</dt><dd><code>{key}</code>
+              <button type="button" className="icon-button" title="Copiar clave de consulta" aria-label="Copiar clave de consulta"
+                onClick={() => copy(key, 'Código de consulta')}><Clipboard size={18} /></button></dd></dl>
+        </aside>
       </div>
-      <dl><dt>Identificador</dt><dd className="break-all">{id}</dd>
-        <dt>Clave de consulta</dt><dd className="break-all">{key}</dd>
-        <dd>Guárdalos para consultar la solicitud desde otro dispositivo.</dd></dl>
-    </article>}
+    </>}
+    {revoke && <ConfirmDialog title="Cancelar recordatorios" label="Confirmar cancelación" onCancel={() => setRevoke(false)} onConfirm={cancel}>
+      <p>Dejarás de recibir recordatorios comerciales de esta cotización.</p>
+    </ConfirmDialog>}
   </Page>
 }

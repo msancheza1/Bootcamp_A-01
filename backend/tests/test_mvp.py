@@ -99,7 +99,10 @@ def test_stock_quote_and_close_once(client):
     assert api.get('/api/products/DEMO-1').json()['stock'] == 3
     assert api.get(f'/api/customer/quotations/{quote["id"]}').status_code == 404
     key = {'X-Quote-Token': quote['access_token']}
-    assert api.get(f'/api/customer/quotations/{quote["id"]}', headers=key).status_code == 200
+    public_status = api.get(f'/api/customer/quotations/{quote["id"]}', headers=key)
+    assert public_status.status_code == 200
+    assert public_status.json()['communication_status'] == 'pendiente'
+    assert 'email' not in public_status.json()
     assert api.delete(f'/api/customer/quotations/{quote["id"]}/consent', headers=key).json()['follow_up'] is False
     staff = login('asesor')
     path = f'/api/quotations/{quote["id"]}/close'
@@ -202,6 +205,10 @@ def test_make_confirmations_and_reminder_limit(client, database, monkeypatch):
         assert api.post('/api/webhooks/make', json=payload).status_code == 401
         assert api.post('/api/webhooks/make', json=payload,
                         headers={'X-Webhook-Secret': 'fixture-only'}).json()['status'] == 'enviado'
+        public_status = api.get(f'/api/customer/quotations/{quote["id"]}',
+                                headers={'X-Quote-Token': quote['access_token']})
+        assert public_status.json()['communication_status'] == 'enviado'
+        assert 'deliveries' not in public_status.json()
         with session.begin() as db:
             db.get(Delivery, event['event_id']).sent_at = now() - timedelta(minutes=3)
     automation.work_once()

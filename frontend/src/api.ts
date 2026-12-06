@@ -11,6 +11,7 @@ export type Quote = {
   total_cop: number | null; cross_sell_sku: string | null; follow_up: boolean; response: string | null
   access_token?: string; name?: string; email?: string; phone?: string; observation?: string
   draft?: string; urgency?: string; ai_status?: string; close_reason?: string
+  communication_status?: string | null; channel?: string; segment?: string
   deliveries?: { kind: string; status: string; variant: string | null; at: string }[]
   history?: { action: string; actor: string; at: string }[]
 }
@@ -25,8 +26,12 @@ export const money = (value: number) => new Intl.NumberFormat('es-CO', {
 }).format(value)
 export const date = (value: string) => new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota',
-}).format(new Date(value))
+}).format(new Date(/[zZ]$|[+-]\d{2}:\d{2}$/.test(value) ? value : `${value}Z`))
 export const label = (value: string) => value.replaceAll('_', ' ')
+
+export class ApiError extends Error {
+  constructor(message: string, readonly fields: string[] = []) { super(message) }
+}
 
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
@@ -51,21 +56,30 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
       window.dispatchEvent(new Event('carsystem-auth'))
     }
     const fields = body?.errores?.map((entry: { campo: string }) => entry.campo.split('.').at(-1))
-    throw new Error((body?.detail ?? `Error ${response.status}`) + (fields?.length ? ` (${fields.join(', ')})` : ''))
+    throw new ApiError(body?.detail ?? `Error ${response.status}`, fields)
   }
   return body as T
 }
 
 export function useApi<T>(path: string, quoteToken?: string) {
-  const [result, setResult] = useState<{ data?: T; error?: string }>({})
+  const [result, setResult] = useState<{ path: string; token?: string; data?: T; error?: string; loading: boolean }>()
   const [revision, setRevision] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    setResult({})
+    setResult(previous => ({
+      path, token: quoteToken, loading: true,
+      data: previous?.path === path && previous.token === quoteToken ? previous.data : undefined,
+    }))
     api<T>(path, { quoteToken, signal: controller.signal })
-      .then(data => setResult({ data }))
-      .catch(error => !controller.signal.aborted && setResult({ error: errorText(error) }))
+      .then(data => { if (!controller.signal.aborted) setResult({ path, token: quoteToken, data, loading: false }) })
+      .catch(error => {
+        if (!controller.signal.aborted) setResult(previous => ({
+          ...previous, path, token: quoteToken, error: errorText(error), loading: false,
+        }))
+      })
     return () => controller.abort()
   }, [path, quoteToken, revision])
-  return { ...result, reload: () => setRevision(value => value + 1) }
+  const current: { data?: T; error?: string; loading: boolean } =
+    result?.path === path && result.token === quoteToken ? result : { loading: true }
+  return { ...current, reload: () => setRevision(value => value + 1) }
 }

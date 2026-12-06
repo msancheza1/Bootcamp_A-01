@@ -12,7 +12,7 @@ from .automation import enqueue
 from .commercial import quote_price, response_expiration, suggest_cross_sell
 from .database import Session, write_lock
 from .import_data import TABLES
-from .models import Audit, CrossSellLink, Inventory, Quotation, now
+from .models import Audit, CrossSellLink, Delivery, Inventory, Quotation, now
 from .security import limit
 
 router = APIRouter(prefix='/api')
@@ -164,7 +164,11 @@ def customer_quote(session, identifier, access):
 @router.get('/customer/quotations/{identifier}')
 def get_customer_quote(identifier: str, access: Annotated[str | None, Header(alias='X-Quote-Token')] = None):
     with Session() as session:
-        return quote_view(customer_quote(session, identifier, access))
+        quotation = customer_quote(session, identifier, access)
+        status = session.scalar(select(Delivery.status).where(
+            Delivery.quotation_id == quotation.id, Delivery.kind == 'cotizacion', Delivery.sequence == 1,
+        ))
+        return {**quote_view(quotation), 'communication_status': status}
 
 
 @router.delete('/customer/quotations/{identifier}/consent')

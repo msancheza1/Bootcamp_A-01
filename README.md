@@ -49,6 +49,7 @@ Para probar con navegador, levanta una base SQLite de pruebas con el expediente.
 
 - [Modelo histórico, calidad de datos e indicadores](docs/datos.md)
 - [Reglas de negocio, contenidos y lanzamiento](docs/negocio.md)
+- [Tienda, portales, fotografías y configuración pública](docs/frontend.md)
 - [Seguridad y contrato REST](docs/seguridad.md)
 - [Gemini, Make y Power BI](docs/integraciones.md)
 - [Despliegue en AWS y respaldo](docs/despliegue.md)
