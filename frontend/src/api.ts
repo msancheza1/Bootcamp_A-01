@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react'
+
+export type Product = {
+  sku: string; producto: string; categoria: string; marca: string; referencia_fabricante: string
+  compatibilidad: string | null; especificacion: string | null; garantia_meses: number | null
+  stock: number; price_cop: number
+}
+export type Quote = {
+  id: string; sku: string; quantity: number; status: string; automatic: boolean
+  created_at: string; answered_at: string | null; expires_at: string | null; closed_at: string | null
+  total_cop: number | null; cross_sell_sku: string | null; follow_up: boolean; response: string | null
+  access_token?: string; name?: string; email?: string; phone?: string; observation?: string
+  draft?: string; urgency?: string; ai_status?: string; close_reason?: string
+  deliveries?: { kind: string; status: string; variant: string | null; at: string }[]
+  history?: { action: string; actor: string; at: string }[]
+}
+export type User = { username: string; role: 'asesor' | 'gerencia' }
+export type Row = Record<string, unknown>
+type Options = { method?: string; data?: unknown; quoteToken?: string; signal?: AbortSignal }
+
+export const sessionToken = () => sessionStorage.getItem('carsystem-session')
+export const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ocurrió un error.'
+export const money = (value: number) => new Intl.NumberFormat('es-CO', {
+  style: 'currency', currency: 'COP', maximumFractionDigits: 0,
+}).format(value)
+export const date = (value: string) => new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota',
+}).format(new Date(value))
+export const label = (value: string) => value.replaceAll('_', ' ')
+
+export async function api<T>(path: string, options: Options = {}): Promise<T> {
+  const headers = new Headers({ Accept: 'application/json' })
+  const token = sessionToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (options.quoteToken) headers.set('X-Quote-Token', options.quoteToken)
+  if (options.data !== undefined) headers.set('Content-Type', 'application/json')
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method: options.method, signal: options.signal, headers,
+      body: options.data === undefined ? undefined : JSON.stringify(options.data),
+    })
+  } catch (error) {
+    if (options.signal?.aborted) throw error
+    throw new Error('No se pudo conectar con Carsystem.')
+  }
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    if (response.status === 401 && token && path !== '/auth/login') {
+      sessionStorage.removeItem('carsystem-session')
+      window.dispatchEvent(new Event('carsystem-auth'))
+    }
+    const fields = body?.errores?.map((entry: { campo: string }) => entry.campo.split('.').at(-1))
+    throw new Error((body?.detail ?? `Error ${response.status}`) + (fields?.length ? ` (${fields.join(', ')})` : ''))
+  }
+  return body as T
+}
+
+export function useApi<T>(path: string, quoteToken?: string) {
+  const [result, setResult] = useState<{ data?: T; error?: string }>({})
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    setResult({})
+    api<T>(path, { quoteToken, signal: controller.signal })
+      .then(data => setResult({ data }))
+      .catch(error => !controller.signal.aborted && setResult({ error: errorText(error) }))
+    return () => controller.abort()
+  }, [path, quoteToken, revision])
+  return { ...result, reload: () => setRevision(value => value + 1) }
+}

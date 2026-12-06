@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test'
+
+test('catálogo real y seguimiento de una cotización', async ({ page }) => {
+  await page.goto('/?c=WA-CMP01')
+  await expect(page.getByRole('heading', { name: /Encuentra el repuesto.*cotízalo en línea/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Ver catálogo' }).click()
+  await expect(page).toHaveURL(/c=WA-CMP01/)
+  const link = page.locator('.product-card h3 a').first()
+  await expect(link).toBeVisible()
+  const sku = (await link.getAttribute('href'))?.split('?')[0].split('/').at(-1) ?? ''
+  expect(sku).not.toBe('')
+  await link.click()
+  await page.getByRole('link', { name: 'Solicitar cotización' }).click()
+  await expect(page.getByRole('combobox', { name: 'Repuesto', exact: true })).toHaveValue(decodeURIComponent(sku))
+  await page.getByLabel('Nombre').fill('Cliente de prueba del navegador')
+  await page.getByLabel('Correo electrónico').fill('prueba@example.com')
+  await page.getByLabel('Teléfono').fill('3000000000')
+  await page.getByLabel('Cantidad').fill('1000')
+  await page.getByRole('checkbox', { name: /Autorizo el uso/ }).check()
+  await page.getByRole('checkbox', { name: /Autorizo recordatorios/ }).check()
+  await page.getByRole('button', { name: 'Solicitar cotización' }).click()
+  await expect(page.getByRole('heading', { name: 'Estado de la cotización' })).toBeVisible()
+  await expect(page.getByText('Un asesor revisará tu solicitud.')).toBeVisible()
+  await page.getByRole('button', { name: 'Cancelar recordatorios' }).click()
+  await expect(page.getByText('Recordatorios cancelados.')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Un asesor revisará tu solicitud.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancelar recordatorios' })).toHaveCount(0)
+})
+
+test('catálogo en pantalla móvil sin desplazamiento horizontal', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/catalogo')
+  await expect(page.locator('.product-card').first()).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.getByRole('button', { name: 'Buscar' }).click()
+  await expect(page.locator('.product-card').first()).toBeVisible()
+})
