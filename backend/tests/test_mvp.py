@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -109,7 +110,7 @@ def test_stock_quote_and_close_once(client):
     assert len(api.get('/api/inventory/movements', headers=staff).json()) == 1
 
 
-def test_insufficient_stock_and_lost_quote(client, database):
+def test_insufficient_stock_and_lost_quote(client):
     api, login = client
     quote = request_quote(api, 4).json()
     assert quote['status'] == 'pendiente' and quote['total_cop'] is None
@@ -121,6 +122,22 @@ def test_insufficient_stock_and_lost_quote(client, database):
     assert api.patch(f'{path}/close', headers=staff, json={'status': 'ganada', 'reason': 'Venta'}).status_code == 409
     assert api.patch(f'{path}/close', headers=staff, json={'status': 'perdida', 'reason': 'Sin stock'}).status_code == 200
     assert api.get('/api/products/DEMO-1').json()['stock'] == 3
+
+
+def test_concurrent_sales_cannot_oversell(client):
+    api, login = client
+    first, second = [request_quote(api, 2).json() for _ in range(2)]
+    staff = login('asesor')
+
+    def sell(quote):
+        response = api.patch(f'/api/quotations/{quote["id"]}/close', headers=staff,
+                             json={'status': 'ganada', 'reason': 'Venta confirmada en prueba'})
+        return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert sorted(workers.map(sell, (first, second))) == [200, 409]
+    assert api.get('/api/products/DEMO-1').json()['stock'] == 1
+    assert len(api.get('/api/inventory/movements', headers=staff).json()) == 1
 
 
 def test_authorization_and_offer(client, database):
