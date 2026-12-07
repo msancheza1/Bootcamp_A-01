@@ -13,6 +13,7 @@ from . import public, reports, staff
 from .automation import demo_mode, work_once
 from .database import ROOT, engine
 from .marketing import send_roas_alerts
+from .quote_schema import upgrade_quote_schema
 from .security import secret
 from .settings import kpi_targets, roas_threshold
 
@@ -57,6 +58,7 @@ async def lifespan(_):
             raise RuntimeError('Configure MAKE_WEBHOOK_SECRET con al menos 32 caracteres')
     with engine.connect() as connection:
         connection.execute(text('SELECT COUNT(*) FROM inventory'))
+    upgrade_quote_schema(engine)
     stop = asyncio.Event()
     worker = asyncio.create_task(run_deliveries(stop))
     try:
@@ -109,4 +111,4 @@ def frontend(path: str):
     index = dist / 'index.html'
     if not index.is_file():
         raise HTTPException(503, 'Compile el frontend con npm run build')
-    return FileResponse(index)
+    return FileResponse(index, headers={'Cache-Control': 'no-cache'})

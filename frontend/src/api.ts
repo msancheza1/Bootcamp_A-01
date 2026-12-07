@@ -5,6 +5,9 @@ export type Product = {
   compatibilidad: string | null; especificacion: string | null; garantia_meses: number | null
   stock: number; price_cop: number
 }
+export type QuoteLine = {
+  sku: string; quantity: number; unit_price_cop: number | null; subtotal_cop: number | null
+}
 export type Quote = {
   id: string; sku: string; quantity: number; status: string; automatic: boolean
   created_at: string; answered_at: string | null; expires_at: string | null; closed_at: string | null
@@ -12,8 +15,16 @@ export type Quote = {
   access_token?: string; name?: string; email?: string; phone?: string; observation?: string
   draft?: string; urgency?: string; ai_status?: string; close_reason?: string
   communication_status?: string | null; channel?: string; segment?: string
-  deliveries?: { kind: string; status: string; variant: string | null; at: string }[]
+  items?: QuoteLine[]
+  deliveries?: { event_id: string; kind: string; status: string; variant: string | null; at: string }[]
   history?: { action: string; actor: string; at: string }[]
+}
+
+export function quoteLines(quote: Quote): QuoteLine[] {
+  return quote.items?.length ? quote.items : [{
+    sku: quote.sku, quantity: quote.quantity, subtotal_cop: quote.total_cop,
+    unit_price_cop: quote.total_cop === null ? null : quote.total_cop / quote.quantity,
+  }]
 }
 export type User = { username: string; role: 'asesor' | 'gerencia' }
 export type Row = Record<string, unknown>
@@ -55,7 +66,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
       sessionStorage.removeItem('carsystem-session')
       window.dispatchEvent(new Event('carsystem-auth'))
     }
-    const fields = body?.errores?.map((entry: { campo: string }) => entry.campo.split('.').at(-1))
+    const fields = body?.errores?.map((entry: { campo: string }) => entry.campo.replace(/^body\./, ''))
     throw new ApiError(body?.detail ?? `Error ${response.status}`, fields)
   }
   return body as T

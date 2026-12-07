@@ -106,7 +106,7 @@ def quotation(identifier: str, _: User = Depends(actor)):
                                      .order_by(Delivery.created_at))
         history = session.scalars(select(Audit).where(Audit.entity == identifier).order_by(Audit.id))
         return {**quote_view(item, True),
-                'deliveries': [{'kind': event.kind, 'status': event.status, 'variant': event.variant,
+                'deliveries': [{'event_id': event.id, 'kind': event.kind, 'status': event.status, 'variant': event.variant,
                                 'at': event.updated_at.isoformat() + 'Z'} for event in deliveries],
                 'history': [{'action': log.action, 'actor': log.actor, 'at': log.at.isoformat() + 'Z'}
                             for log in history]}
@@ -138,12 +138,17 @@ def close(identifier: str, body: CloseInput, user: User = Depends(actor)):
         if body.status == 'ganada':
             if item.status != 'enviada' or not item.expires_at or item.expires_at <= now():
                 raise HTTPException(409, 'Se requiere una cotización enviada y vigente')
-            inventory = session.get(Inventory, item.sku)
-            if inventory.stock < item.quantity:
-                raise HTTPException(409, 'Existencias insuficientes para registrar la venta')
-            inventory.stock -= item.quantity
-            session.add(Sale(quotation_id=item.id, value_cop=item.quantity * item.unit_price_cop))
-            session.add(Movement(quotation_id=item.id, sku=item.sku, quantity=-item.quantity, actor=user.username))
+            lines = item.lines
+            inventory = {row.sku: row for row in session.scalars(
+                select(Inventory).where(Inventory.sku.in_([line.sku for line in lines]))
+            )}
+            shortages = [line.sku for line in lines if inventory[line.sku].stock < line.quantity]
+            if shortages:
+                raise HTTPException(409, f'Existencias insuficientes para registrar la venta: {", ".join(shortages)}')
+            for line in lines:
+                inventory[line.sku].stock -= line.quantity
+                session.add(Movement(quotation_id=item.id, sku=line.sku, quantity=-line.quantity, actor=user.username))
+            session.add(Sale(quotation_id=item.id, value_cop=item.total_cop))
         item.status = body.status
         item.closed_at = now()
         item.close_reason = body.reason
@@ -243,11 +248,11 @@ def callback(body: Callback, authorization: Annotated[str | None, Header(alias='
         event = session.get(Delivery, body.event_id)
         if not event:
             raise HTTPException(404, 'Evento no encontrado')
-        if event.status not in ('procesando', 'aceptado', 'reintento', 'fallido', 'enviado'):
+        if event.status not in ('procesando', 'aceptado', 'sin_confirmar', 'reintento', 'fallido', 'enviado'):
             raise HTTPException(409, 'El evento no está en tránsito')
         if event.status == 'fallido' and event.attempts == 0:
             raise HTTPException(409, 'El evento no fue despachado')
-        if event.status != 'enviado':
+        if event.status != 'enviado' and event.status != body.status:
             event.status = body.status
             event.updated_at = now()
             if body.status == 'enviado':

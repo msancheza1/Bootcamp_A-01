@@ -2,7 +2,7 @@
 
 ## Gestión comercial
 
-El cliente particular verifica compatibilidad y total antes de decidir. El taller puede solicitar varias unidades y confirmar con el asesor plazo y disponibilidad. Cada cotización congela el precio calculado en COP por siete días. La cotización con unidades suficientes se emite de inmediato. Si las existencias son insuficientes, el asesor puede editar o redactar y confirmar la respuesta. Al cerrar una venta, la API vuelve a verificar inventario. El motivo queda en la cotización y la operación genera un movimiento y una venta.
+El cliente particular verifica compatibilidad y total antes de decidir. El taller puede cotizar varias referencias en una sola solicitud. Cada cotización conserva el precio de cada línea y, una vez emitida, tiene vigencia de siete días. Si falta stock en cualquier línea, toda la solicitud queda pendiente para revisión del asesor. Al cerrar como ganada, la API vuelve a verificar todas las existencias y registra, en una transacción, una venta por el total y un movimiento por cada referencia. El motivo queda registrado en la cotización.
 
 Gerencia puede crear la oferta de inauguración desde **Precios y ofertas** con nombre, fechas, descuento y referencia opcional. Acuerda esos valores con el equipo antes de activarla. La venta cruzada sugiere un repuesto en stock de la misma categoría. Se verifica con el asesor la compatibilidad si hace falta. El vínculo registra una segunda solicitud del mismo cliente y permite medir el cierre de ambas.
 

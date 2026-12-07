@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from datetime import timedelta
 from hashlib import sha256
@@ -7,9 +8,12 @@ import httpx
 
 from .automation import demo_mode
 from .database import Session, write_lock
+from .make_contract import dispatch_failure_status, failure_details, roas_message, webhook_headers
 from .models import Audit, MarketingAlert, now
 from .reports import campaigns_data
 from .settings import roas_threshold
+
+logger = logging.getLogger(__name__)
 
 
 def send_roas_alerts():
@@ -22,11 +26,7 @@ def send_roas_alerts():
         data = campaigns_data(session)
     for campaign in data:
         if campaign['alerta']:
-            publish(url, secret, {
-                'tipo': 'alerta_roas', 'periodo': 'historico', 'campana_id': campaign['campana_id'],
-                'roas': campaign['roas_historico'], 'umbral': threshold,
-                'fecha_inicio': campaign['fecha_inicio'], 'fecha_fin': campaign['fecha_fin'],
-            })
+            publish(url, secret, roas_message(campaign, threshold))
 
 
 def publish(url, secret, message):
@@ -38,19 +38,26 @@ def publish(url, secret, message):
         if not alert:
             alert = MarketingAlert(id=identifier, status='procesando', attempts=0, updated_at=timestamp)
             session.add(alert)
-        elif (alert.status == 'aceptado' or alert.attempts >= 3
-              or timestamp - alert.updated_at < timedelta(minutes=5)):
-            return
+        else:
+            if timestamp - alert.updated_at < timedelta(minutes=5):
+                return
+            if alert.status == 'procesando':
+                alert.status, alert.updated_at = 'sin_confirmar', timestamp
+            if alert.status != 'reintento' or alert.attempts >= 3:
+                return
         alert.attempts += 1
         alert.status, alert.updated_at = 'procesando', timestamp
         attempt = alert.attempts
     try:
         response = httpx.post(url, json={**message, 'event_id': identifier}, timeout=12,
-                              headers={'X-Webhook-Secret': secret, 'Idempotency-Key': identifier})
+                              headers=webhook_headers(identifier, secret))
         response.raise_for_status()
         status = 'aceptado'
-    except httpx.HTTPError:
-        status = 'fallido'
+    except httpx.HTTPError as error:
+        status = dispatch_failure_status(error, attempt)
+        failure = failure_details(error)
+        logger.warning('Make alerta_roas evento=%s intento=%s http=%s error=%s',
+                       identifier, attempt, failure['http'], failure['error'])
     with Session.begin() as session:
         write_lock(session)
         alert = session.get(MarketingAlert, identifier)

@@ -14,7 +14,7 @@ El catálogo usa iconos de categoría hasta que se disponga de fotos verificadas
 
 ## Seguimiento y alcances
 
-El seguimiento público consulta el estado del primer correo de cotización mediante el campo adicional `communication_status` del GET autenticado con clave de consulta. Los campos y permisos previos siguen disponibles. El portal conserva el historial de comunicaciones y recordatorios para el equipo. El identificador corto y las cotizaciones de varios repuestos requieren un diseño posterior de API, permisos y datos. La interfaz actual envía un repuesto por solicitud y conserva la autenticación mediante identificador y clave. Para catálogos o volúmenes de CRM grandes, traslada la búsqueda y los totales globales a endpoints paginados en el servidor.
+El formulario de cotización admite hasta 25 referencias distintas, con cantidades editables por línea. El seguimiento muestra los repuestos y el total definitivo de la cotización emitida. Conserva la autenticación mediante identificador y clave. El estado del primer correo llega en `communication_status`. El portal del equipo muestra existencias por referencia, permite buscar por cualquiera de los SKU de la cotización y conserva el historial de comunicaciones.
 
 ## Pruebas en navegador
 

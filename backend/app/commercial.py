@@ -13,9 +13,9 @@ def calculate_price(price, cost, discount_bps, margin_bps):
     return max(discounted, minimum)
 
 
-def quote_price(session, item, segment):
+def quote_price(session, item, segment, timestamp=None):
     rule = session.get(CommercialRule, segment)
-    timestamp = now()
+    timestamp = timestamp or now()
     offers = session.scalars(select(Offer).where(
         or_(Offer.sku == item.sku, Offer.sku.is_(None)),
         Offer.starts_at <= timestamp,
@@ -25,11 +25,12 @@ def quote_price(session, item, segment):
     return calculate_price(item.price_cop, item.cost_cop, discount, rule.margin_bps)
 
 
-def suggest_cross_sell(session, sku):
+def suggest_cross_sell(session, sku, requested=()):
     products = TABLES['productos']
     category = session.scalar(select(products.c.categoria).where(products.c.sku == sku))
     return session.scalar(select(Inventory.sku).join(products, products.c.sku == Inventory.sku)
-                          .where(Inventory.sku != sku, Inventory.stock > 0, products.c.categoria == category)
+                          .where(Inventory.sku.not_in({sku, *requested}), Inventory.stock > 0,
+                                 products.c.categoria == category)
                           .order_by(Inventory.sku).limit(1))
 
 

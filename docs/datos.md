@@ -1,5 +1,7 @@
 # Datos, reglas e indicadores
 
+La cabecera `quotations` representa una solicitud y `quotation_items` registra su precio y cantidad por referencia. Para cotizaciones anteriores, la cabecera aporta la única línea. En Power BI, `Cotizaciones` conserva una fila por solicitud y `LineasCotizadas` lleva las cantidades al producto correcto. La tabla analítica `Ventas` reparte el importe por SKU y usa `EsVenta` para contar una sola operación. Regenera el proyecto de Power BI para incorporar la tabla de líneas y su relación.
+
 El importador lee el libro autorizado mediante openpyxl en modo de solo lectura. SQLAlchemy define los tipos, las claves e índices. Se conserva el Excel como fuente y se registra su hash SHA-256, los conteos, los faltantes y las referencias que requieran revisión en `import_runs`. El mismo archivo vuelve a producir el informe sin reinsertar registros. Una segunda fuente distinta requiere una base separada para evitar sobrescribir datos operativos.
 
 | Tabla histórica | Filas | Clave | Relaciones principales |

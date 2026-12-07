@@ -1,0 +1,25 @@
+EVALUATE
+ROW(
+    "Cotizaciones históricas", [Cotizaciones históricas],
+    "Cierre histórico", [Tasa histórica],
+    "Mediana expediente en minutos", [Mediana del expediente],
+    "Referencia oficial en minutos", [Referencia guía min],
+    "Ingresos históricos COP", [Ingresos históricos],
+    "Stock registrado", [Stock registrado],
+    "Stock físico inicial", [Stock físico inicial],
+    "Stock operativo", [Stock operativo],
+    "Pruebas identificadas", [Pruebas identificadas],
+    "Cotizaciones MVP sin marca de prueba", [Cotizaciones MVP],
+    "Recordatorios confirmados", COALESCE([Recordatorios confirmados], 0),
+    "Correos simulados", [Correos simulados]
+)
+
+EVALUATE
+SUMMARIZECOLUMNS(
+    Campanas[Campana],
+    "Inversión", [Inversión histórica],
+    "Ingresos atribuidos", [Ingresos atribuidos históricos],
+    "ROAS", [ROAS histórico],
+    "ROAS simulado", [ROAS simulado]
+)
+ORDER BY Campanas[Campana]

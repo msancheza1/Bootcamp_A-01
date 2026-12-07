@@ -29,6 +29,10 @@ def suggest(quantity, stock, segment):
     return predict(SYSTEM, {'cantidad': quantity, 'existencias': stock, 'segmento': segment})
 
 
+def suggest_items(shortages, segment):
+    return predict(SYSTEM, {'repuestos_con_faltantes': shortages, 'segmento': segment})
+
+
 def predict(instruction, facts):
     key = os.getenv('GEMINI_API_KEY')
     model = os.getenv('GEMINI_MODEL', '')

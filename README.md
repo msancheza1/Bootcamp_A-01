@@ -25,11 +25,19 @@ El catálogo y la cotización pública quedan disponibles tras cargar el expedie
 
 En Linux usa `.venv/bin/python`. El arranque también admite `CARSYSTEM_INITIAL_ASESOR_PASSWORD` y `CARSYSTEM_INITIAL_GERENCIA_PASSWORD` como variables de entorno de aprovisionamiento. Elimina estas variables del entorno después de crear las cuentas.
 
+## Despliegue web en Vercel
+
+Importa el repositorio en Vercel con **Root Directory** en `frontend` y **Framework Preset** en **Vite**. Configura `CARSYSTEM_API_ORIGIN` con el origen HTTPS público donde se ejecute FastAPI, por ejemplo `https://api.tu-dominio.com`. En Preview usa el origen de una API de pruebas. Vercel sirve React y reenvía `/api/*` a ese origen para conservar el mismo dominio en el navegador.
+
+Ejecuta FastAPI en un servidor con almacenamiento persistente para SQLite y un proceso activo para la cola de Make. Configura las URLs de los webhooks y las credenciales en ese servidor. En Make, apunta el callback a `https://api.tu-dominio.com/api/webhooks/make` con el dominio real de FastAPI.
+
+Verifica que `/catalogo` abra directamente y que `/api/health` responda desde el dominio de Vercel. Antes de activar los envíos a clientes, verifica un evento sintético autorizado desde la cotización hasta Gmail y el estado `enviado` en SQLite.
+
 ## Flujo de demostración
 
-1. Consulta un producto en el catálogo y solicita menos unidades de las que existen. La API genera una cotización vigente por siete días.
-2. Solicita más unidades que el stock disponible. Inicia sesión como asesor, abre la solicitud pendiente y confirma una respuesta.
-3. Cierra una cotización válida como ganada y comprueba el movimiento y el saldo operativo. Una cotización perdida conserva el saldo.
+1. Abre **Cotizar**, selecciona una referencia y usa **Agregar otro repuesto**. La API emite una sola cotización vigente por siete días si hay existencias para todas las líneas.
+2. Solicita más unidades que las disponibles en una línea. Inicia sesión como asesor, revisa las existencias por referencia y confirma una respuesta.
+3. Cierra una cotización válida como ganada y comprueba el movimiento de cada referencia. La venta se registra por el total de la cotización. Una cotización perdida conserva el saldo.
 4. Entra como gerencia para revisar los nueve indicadores, campañas, reglas, ofertas, segmentos y auditoría.
 
 El modo demostración identifica los envíos simulados. Configura una clave nueva y un modelo habilitado en `GEMINI_API_KEY` y `GEMINI_MODEL` para habilitar borradores. Para correos y alertas reales configura los webhooks, un secreto compartido y `DEMO_MODE=false`. El conector Web de Power BI se configura con `ANALYTICS_API_KEY`. Los detalles están en [integraciones](docs/integraciones.md).

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import CheckConstraint, ForeignKey, JSON, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 
@@ -80,6 +80,35 @@ class Quotation(Base):
     ai_status: Mapped[str] = mapped_column(String(25), default='no_aplica')
     urgency: Mapped[str | None] = mapped_column(String(12))
     draft: Mapped[str | None] = mapped_column(Text)
+    items: Mapped[list['QuotationItem']] = relationship(
+        lazy='selectin', order_by='QuotationItem.position', cascade='all, delete-orphan',
+    )
+
+    @property
+    def lines(self):
+        # Older quotations store their only line in the existing header.
+        return self.items or [QuotationItem(sku=self.sku, quantity=self.quantity, unit_price_cop=self.unit_price_cop)]
+
+    @property
+    def total_cop(self):
+        return sum(line.subtotal_cop for line in self.lines)
+
+
+class QuotationItem(Base):
+    __tablename__ = 'quotation_items'
+    __table_args__ = (
+        UniqueConstraint('quotation_id', 'position'),
+        CheckConstraint('quantity BETWEEN 1 AND 1000 AND unit_price_cop >= 0 AND position >= 0'),
+    )
+    quotation_id: Mapped[str] = mapped_column(ForeignKey('quotations.id', ondelete='CASCADE'), primary_key=True)
+    sku: Mapped[str] = mapped_column(ForeignKey('inventory.sku'), primary_key=True)
+    position: Mapped[int]
+    quantity: Mapped[int]
+    unit_price_cop: Mapped[int]
+
+    @property
+    def subtotal_cop(self):
+        return self.quantity * self.unit_price_cop
 
 
 class Sale(Base):
@@ -97,8 +126,9 @@ class CrossSellLink(Base):
 
 class Movement(Base):
     __tablename__ = 'inventory_movements'
+    __table_args__ = (UniqueConstraint('quotation_id', 'sku'),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    quotation_id: Mapped[str] = mapped_column(ForeignKey('quotations.id'), unique=True)
+    quotation_id: Mapped[str] = mapped_column(ForeignKey('quotations.id'))
     sku: Mapped[str] = mapped_column(ForeignKey('inventory.sku'), index=True)
     quantity: Mapped[int]
     actor: Mapped[str] = mapped_column(ForeignKey('users.username'))

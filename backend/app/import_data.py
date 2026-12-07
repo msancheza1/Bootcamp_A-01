@@ -7,6 +7,7 @@ from sqlalchemy import Column, ForeignKey, Integer, Table, Text, insert, select
 
 from .database import Base, Session, engine, write_lock
 from .models import CommercialRule, ImportRun, Inventory, Knowledge
+from .quote_schema import upgrade_quote_schema
 
 
 FIELDS = {
@@ -128,6 +129,7 @@ def extract(path):
 
 def initialize(source=None):
     Base.metadata.create_all(engine)
+    upgrade_quote_schema(engine)
     workbook = Path(source) if source else None
     digest = sha256(workbook.read_bytes()).hexdigest() if workbook else None
     with Session.begin() as session:

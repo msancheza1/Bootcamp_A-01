@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Activity, AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, Boxes, CheckCircle2, Clock3, Columns3,
   FileText, History, LayoutList, LockKeyhole, Mail, Package, RefreshCw, Search, Sparkles, TrendingUp, XCircle } from 'lucide-react'
-import { api, date, errorText, label, money, type Product, type Quote, type Row, type User, useApi } from './api'
+import { api, date, errorText, label, money, quoteLines, type Product, type Quote, type Row, type User, useApi } from './api'
 import { ConfirmDialog, DataTable, display, EmptyState, Feedback, Page, Status, useToast } from './components'
 import { normalize, useDebounced } from './catalog-search'
 import { communicationText } from './customer'
@@ -42,6 +42,14 @@ function countsFor(quotes?: Quote[]) {
   return states.map(state => ({ ...state, count: quotes?.filter(quote => quote.status === state.key).length }))
 }
 
+function quoteReferences(quote: Quote) {
+  return quoteLines(quote).map(line => line.sku).join(', ')
+}
+
+function quoteUnits(quote: Quote) {
+  return quoteLines(quote).reduce((total, line) => total + line.quantity, 0)
+}
+
 export function Login({ user, onChange }: { user?: User; onChange: () => void }) {
   const navigate = useNavigate()
   const [error, setError] = useState('')
@@ -79,8 +87,8 @@ export function Inbox() {
   const phrase = normalize(useDebounced(input))
   const { data, error, reload } = useQuotations()
   const filtered = data?.filter(quote => (!state || quote.status === state) && (!urgency || quote.urgency === urgency) &&
-    (!channel || quote.channel === channel) && (!phrase || normalize(`${quote.name ?? ''} ${quote.sku}`).includes(phrase) ||
-      normalize(quote.sku).replaceAll(' ', '').includes(phrase.replaceAll(' ', ''))))
+    (!channel || quote.channel === channel) && (!phrase || normalize(quote.name ?? '').includes(phrase) ||
+      quoteLines(quote).some(line => normalize(line.sku).replaceAll(' ', '').includes(phrase.replaceAll(' ', '')))))
   return <Page title="Bandeja de cotizaciones" intro="Prioriza solicitudes, revisa respuestas y registra el cierre de cada cotización."
     action={<Link className="button" to="/cotizar">Nueva solicitud <ArrowUpRight size={18} /></Link>}>
     <div className="stat-grid">{countsFor(data).map(({ key, label, count, icon: Icon }) =>
@@ -110,7 +118,8 @@ export function Inbox() {
     {filtered && <p className="result-count" role="status">{filtered.length} {filtered.length === 1 ? 'cotización' : 'cotizaciones'}</p>}
     {filtered?.length === 0 && <EmptyState title="No hay cotizaciones para mostrar"><p>{data?.length ? 'Cambia los filtros o prueba otra búsqueda.' : 'Las solicitudes registradas aparecerán aquí.'}</p></EmptyState>}
     {filtered && filtered.length > 0 && (mode === 'tabla' ? <DataTable rows={filtered} columns={[
-      ['name', 'Cliente'], ['sku', 'Referencia'], ['quantity', 'Cantidad'],
+      ['name', 'Cliente'], ['sku', 'Referencias', (_, row) => quoteReferences(row as Quote)],
+      ['quantity', 'Unidades', (_, row) => quoteUnits(row as Quote)],
       ['status', 'Estado', value => <Status value={String(value)} />],
       ['urgency', 'Urgencia', value => value ? <Status value={String(value)} /> : '—'],
       ['total_cop', 'Total'], ['created_at', 'Fecha', value => date(String(value))],
@@ -121,7 +130,7 @@ export function Inbox() {
         <h2>{item.label}<span>{quotes.length}</span></h2>
         {quotes.length === 0 && <p className="muted">Sin cotizaciones</p>}
         {quotes.map(quote => <article key={quote.id}>
-          <strong>{quote.name}</strong><span>{quote.sku} · {quote.quantity} uds.</span>
+          <strong>{quote.name}</strong><span>{quoteReferences(quote)} · {quoteUnits(quote)} uds.</span>
           {quote.urgency && <Status value={quote.urgency} />}
           <Link className="text-link" to={`/bandeja/${quote.id}`}>Abrir cotización <ArrowRight size={15} /></Link>
         </article>)}
@@ -191,9 +200,10 @@ export function StaffDetail() {
         </section>
         <section className="panel workspace-panel">
           <header className="section-heading"><h2><Mail size={20} /> Comunicaciones</h2></header>
-          {data.deliveries?.length ? <ul className="activity-list">{[...data.deliveries].reverse().map((event, index) =>
-            <li key={`${event.at}-${index}`}><Mail size={17} /><div><strong>{label(event.kind)}{event.variant && ` · Variante ${event.variant}`}</strong>
-              <small>{communicationText(event.status)} · {date(event.at)}</small></div><Status value={event.status} /></li>)}</ul> :
+          {data.deliveries?.length ? <ul className="activity-list">{[...data.deliveries].reverse().map(event =>
+            <li key={event.event_id}><Mail size={17} /><div><strong>{label(event.kind)}{event.variant && ` · Variante ${event.variant}`}</strong>
+              <small>{communicationText(event.status)} · {date(event.at)}</small>
+              <small>Evento de Make: <code>{event.event_id}</code></small></div><Status value={event.status} /></li>)}</ul> :
             <EmptyState title="Sin comunicaciones registradas" />}
         </section>
         <section className="panel workspace-panel workspace-wide">
@@ -217,22 +227,31 @@ export function StaffDetail() {
 function QuoteStock({ data, busy, outcome, setOutcome, onClose }: {
   data: Quote; busy: boolean; outcome: string; setOutcome: (value: string) => void; onClose: (event: FormEvent<HTMLFormElement>) => void
 }) {
-  const product = useApi<Product>(`/products/${encodeURIComponent(data.sku)}`)
-  const stock = product.data?.stock
-  const missing = stock === undefined ? undefined : Math.max(0, data.quantity - stock)
+  const catalog = useApi<Product[]>('/products')
+  const lines = quoteLines(data).map(line => {
+    const product = catalog.data?.find(item => item.sku === line.sku)
+    return { ...line, product, missing: product ? Math.max(0, line.quantity - product.stock) : undefined }
+  })
+  const missing = lines.reduce((sum, line) => sum + (line.missing ?? 0), 0)
   const closed = ['ganada', 'perdida'].includes(data.status)
   const current = data.expires_at && Date.parse(data.expires_at) > Date.now()
-  const canSell = !product.loading && !product.error && missing === 0 && current && data.status === 'enviada'
+  const canSell = !catalog.loading && !catalog.error && lines.every(line => line.missing === 0) &&
+    current && data.status === 'enviada'
   return <section className="panel workspace-panel">
-    <header className="section-heading"><h2><Package size={20} /> Repuesto y existencias</h2>
+    <header className="section-heading"><h2><Package size={20} /> Repuestos y existencias</h2>
       <button className="icon-button" aria-label="Actualizar existencias" title="Actualizar existencias" type="button"
-        disabled={product.loading} onClick={product.reload}><RefreshCw size={17} /></button></header>
-    <h3>{product.data?.producto ?? data.sku}</h3>
-    <p className="muted">{data.sku} · {data.total_cop === null ? 'Precio definitivo pendiente' : `${money(data.total_cop)} en total`}</p>
-    {data.total_cop !== null && <p className="muted">{money(data.total_cop / data.quantity)} por unidad</p>}
-    <dl className="inline-stats"><div><dt>Solicitadas</dt><dd>{data.quantity}</dd></div>
-      <div><dt>Disponibles</dt><dd>{stock ?? '—'}</dd></div><div><dt>Faltantes</dt><dd>{missing ?? '—'}</dd></div></dl>
-    <Feedback error={product.error} />
+        disabled={catalog.loading} onClick={catalog.reload}><RefreshCw size={17} /></button></header>
+    <div className="staff-quote-lines">{lines.map(line => <section className="staff-quote-line" key={line.sku}>
+      <h3>{line.product?.producto ?? line.sku}</h3>
+      <p className="muted">{line.sku}{line.unit_price_cop !== null && ` · ${money(line.unit_price_cop)} c/u`}</p>
+      <dl className="inline-stats"><div><dt>Solicitadas</dt><dd>{line.quantity}</dd></div>
+        <div><dt>Disponibles</dt><dd>{line.product?.stock ?? '—'}</dd></div>
+        <div className={line.missing ? 'line-shortage' : ''}><dt>Faltantes</dt><dd>{line.missing ?? '—'}</dd></div></dl>
+      {line.subtotal_cop !== null && <p className="line-subtotal">Subtotal <strong>{money(line.subtotal_cop)}</strong></p>}
+    </section>)}</div>
+    <div className="summary-total"><span>Total cotizado</span>
+      <strong>{data.total_cop === null ? 'Pendiente' : money(data.total_cop)}</strong></div>
+    <Feedback error={catalog.error} />
     {!closed && !!missing && <div className="callout warning"><AlertTriangle size={20} /><p>Faltan {missing} unidades. La venta no puede confirmarse con el stock actual.</p></div>}
     {!closed && data.status === 'enviada' && !current && <div className="callout warning"><AlertTriangle size={20} /><p>La cotización ya no está vigente.</p></div>}
     {!closed && <form className="inline-form" onSubmit={onClose}>

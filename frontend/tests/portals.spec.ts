@@ -11,6 +11,55 @@ async function login(page: Page, role: 'asesor' | 'gerencia', password: string) 
   await expect(page.getByRole('navigation', { name: 'Portal de trabajo' })).toBeVisible()
 }
 
+test('cotiza varios repuestos y registra una sola venta con todos sus movimientos', async ({ page }) => {
+  test.skip(!adviserPassword, 'Requiere la cuenta de asesor de la base aislada')
+  const products: { sku: string; stock: number; producto: string; price_cop: number }[] =
+    await (await page.request.get('/api/products')).json()
+  const [first, second] = products.filter(item => item.stock >= 3 && item.sku !== 'EL-402')
+  expect(second).toBeTruthy()
+  await page.goto(`/cotizar?sku=${first.sku}`)
+  const add = page.getByRole('button', { name: 'Agregar otro repuesto' })
+  await add.click()
+  const secondItem = page.getByRole('combobox', { name: 'Repuesto 2', exact: true })
+  await expect(secondItem.getByRole('option', { name: new RegExp(first.sku) })).toHaveCount(0)
+  await secondItem.selectOption(second.sku)
+  await page.getByRole('spinbutton', { name: 'Cantidad del repuesto 2' }).fill('2')
+  await add.click()
+  await page.getByRole('button', { name: 'Quitar repuesto 3' }).click()
+  await expect(secondItem).toHaveValue(second.sku)
+  const customer = 'Cotización de varios repuestos'
+  await page.getByLabel('Nombre', { exact: true }).fill(customer)
+  await page.getByLabel('Correo electrónico').fill('cotizacion-multiple@example.com')
+  await page.getByLabel('Teléfono').fill('3000000000')
+  await page.getByRole('checkbox', { name: /Autorizo el tratamiento/ }).check()
+  const sent = page.waitForRequest(request => request.url().endsWith('/api/quotations') && request.method() === 'POST')
+  await page.getByRole('button', { name: 'Solicitar cotización' }).click()
+  expect((await sent).postDataJSON().items).toEqual([
+    { sku: first.sku, quantity: 1 }, { sku: second.sku, quantity: 2 },
+  ])
+  await expect(page.getByRole('heading', { name: 'Solicitud registrada exitosamente' })).toBeVisible()
+  await page.getByRole('link', { name: 'Ir al seguimiento' }).click()
+  await expect(page.getByRole('heading', { name: first.producto, exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: second.producto, exact: true })).toBeVisible()
+  await expect(page.getByText('Total cotizado')).toBeVisible()
+
+  await login(page, 'asesor', adviserPassword!)
+  await page.getByRole('searchbox', { name: 'Buscar cliente o referencia' }).fill(second.sku)
+  const row = page.getByRole('row').filter({ hasText: customer })
+  await row.getByRole('link', { name: 'Abrir' }).click()
+  await expect(page.getByRole('heading', { name: second.producto, exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Ganada' })).toBeEnabled()
+  await page.getByRole('combobox', { name: 'Resultado' }).selectOption('ganada')
+  await page.getByLabel('Motivo').fill('Venta confirmada de los dos repuestos.')
+  await page.getByRole('button', { name: 'Cerrar cotización' }).click()
+  await page.getByRole('button', { name: 'Registrar cierre' }).click()
+  await expect(page.getByText('Cierre registrado.')).toBeVisible()
+  for (const [product, quantity] of [[first, 1], [second, 2]] as const) {
+    const after = await (await page.request.get(`/api/products/${product.sku}`)).json()
+    expect(after.stock).toBe(product.stock - quantity)
+  }
+})
+
 test('asesor revisa Gemini, consulta stock, cierra venta y conserva los permisos', async ({ page }) => {
   test.skip(!adviserPassword, 'Requiere la cuenta de asesor de la base aislada')
   const products = await (await page.request.get('/api/products')).json()

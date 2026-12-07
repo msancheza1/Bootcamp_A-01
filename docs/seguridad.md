@@ -1,5 +1,7 @@
 # Controles y contrato REST
 
+Al crear una cotización, `POST /api/quotations` acepta `items` con pares `sku` y `quantity`, o los campos `sku` y `quantity` en la raíz para las solicitudes de un repuesto existentes. La respuesta incluye las líneas en `items`. El total solo se publica al emitir la cotización.
+
 | Control | Implementación |
 |---|---|
 | Autenticación | Argon2id para contraseñas, JWT firmado con expiración y límite de intentos en memoria por IP y usuario. |

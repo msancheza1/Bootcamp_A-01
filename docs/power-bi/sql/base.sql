@@ -1,7 +1,7 @@
 WITH RECURSIVE
 operativas AS (
     SELECT q.id, q.sku, q.quantity, q.campaign_id, q.created_at, q.closed_at, q.answered_at,
-           q.status, q.automatic, q.cross_sell_sku, q.close_reason,
+           q.status, q.automatic, q.cross_sell_sku, q.close_reason, q.unit_price_cop,
            CASE lower(trim(q.segment))
                WHEN 'taller' THEN 'Taller' WHEN 'particular' THEN 'Particular'
                ELSE 'Sin identificar' END AS segmento,
@@ -26,6 +26,19 @@ historia AS (
                ELSE 'Sin identificar' END AS canal,
            q.motivo_perdida
     FROM hist_cotizaciones q LEFT JOIN hist_clientes c USING (cliente_id)
+),
+lineas_operativas AS (
+    SELECT quotation_id, sku, position, quantity, unit_price_cop FROM quotation_items
+    UNION ALL
+    SELECT q.id, q.sku, 0, q.quantity, q.unit_price_cop FROM operativas q
+    WHERE NOT EXISTS (SELECT 1 FROM quotation_items i WHERE i.quotation_id=q.id)
+),
+origen_cotizaciones AS (
+    SELECT 'H' AS origen, cotizacion_id AS id FROM historia
+    UNION ALL SELECT 'M',id FROM operativas
+),
+indices_cotizacion AS (
+    SELECT origen,id,row_number() OVER (ORDER BY origen,id) AS indice FROM origen_cotizaciones
 ),
 primer_ab AS (
     SELECT q.id, (
